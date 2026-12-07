@@ -49,6 +49,21 @@ function codeSnippets(markdown: string): string[] {
   return snippets;
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Where a code snippet sits in the source, at or after `from`. */
+function findSnippet(markdown: string, snippet: string, from: number): { index: number; length: number } | undefined {
+  const index = markdown.indexOf(snippet, from);
+  if (index !== -1) return { index, length: snippet.length };
+  // Code nested in a blockquote or list loses its "> " markers and indentation in raw: allow them at each line start.
+  const pattern = new RegExp(snippet.split("\n").map(escapeRegExp).join("\\n[ \\t>]*"), "g");
+  pattern.lastIndex = from;
+  const match = pattern.exec(markdown);
+  return match ? { index: match.index, length: match[0].length } : undefined;
+}
+
 /**
  * Points the relative links and images of a Markdown file at the file's own folder, so they keep working
  * in the preview and in exported HTML pages. Code spans and code blocks are left untouched.
@@ -59,12 +74,12 @@ export function resolveRelativeUrls(markdown: string, folder: string): string {
   let masked = "";
   let cursor = 0;
   for (const snippet of codeSnippets(markdown)) {
-    const index = markdown.indexOf(snippet, cursor);
-    // Code nested in a blockquote or list loses its markers or indentation in raw: it is not found verbatim, so skip it.
-    if (index === -1) continue;
-    masked += markdown.slice(cursor, index) + `\uE000${hidden.length}\uE001`;
-    hidden.push(snippet);
-    cursor = index + snippet.length;
+    const found = findSnippet(markdown, snippet, cursor);
+    if (!found) continue;
+    const end = found.index + found.length;
+    masked += markdown.slice(cursor, found.index) + `\uE000${hidden.length}\uE001`;
+    hidden.push(markdown.slice(found.index, end));
+    cursor = end;
   }
   masked += markdown.slice(cursor);
 
